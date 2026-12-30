@@ -2312,9 +2312,14 @@ def get_pk_params(
     return k10, k12, k21, k13, k31, ke0, V1, V2, V3
 
 def clean_arr(arr):
-    """Convierte arrays numpy a listas JSON-safe redondeando a 4 decimales y mapeando NaN/Inf a None."""
+    """Convierte arrays numpy o listas a listas JSON-safe redondeando a 4 decimales y mapeando None/NaN/Inf a None."""
+    if arr is None:
+        return []
     out = []
     for x in arr:
+        if x is None:
+            out.append(None)
+            continue
         v = float(x)
         if np.isnan(v) or np.isinf(v):
             out.append(None)

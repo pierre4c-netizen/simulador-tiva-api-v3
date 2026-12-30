@@ -4,8 +4,9 @@
 # Soporte completo 7 fármacos (IV + Sevoflurano, Isoflurano y Desflurano PBPK),
 # /catalogo (con categorias_ui_1f), /simular, /simular-multi (67 interacciones + pEEG/NSRI) y /laboratorio
 # =====================================================================
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 import numpy as np
@@ -67,10 +68,19 @@ app = FastAPI(title="TIVA Flow API Motor Matemático", version="3.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def _global_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Error interno del motor ({type(exc).__name__}): {exc}"},
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 
 # =====================================================================
