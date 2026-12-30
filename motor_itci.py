@@ -6130,8 +6130,9 @@ def simular_itci_2f_api(
         ce_mant_x, ce_mant_y = ce_mant_y, ce_mant_x
 
     pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
-    mod_ind_key = modelo_ind if modelo_ind in par_cfg['modelos_ind'] else next(iter(par_cfg['modelos_ind'].keys()))
-    sup_ind = par_cfg['modelos_ind'][mod_ind_key]
+    all_sups_2f = {**par_cfg['modelos_ind'], **par_cfg['modelos_mant']}
+    mod_ind_key = modelo_ind if modelo_ind in all_sups_2f else next(iter(par_cfg['modelos_ind'].keys()))
+    sup_ind = all_sups_2f[mod_ind_key]
     mod_mant_key = modelo_mant if modelo_mant in par_cfg['modelos_mant'] else next(iter(par_cfg['modelos_mant'].keys()))
 
     pk_x = construir_pk_farmaco(
@@ -6515,8 +6516,9 @@ def simular_itci_stop_api(
 
     if len(farmacos) == 2:
         (fx, fy), par_cfg = _resolver_par_2f(farmacos[0], farmacos[1])
-        mod_k = modelo_ind if modelo_ind in par_cfg['modelos_ind'] else next(iter(par_cfg['modelos_ind'].keys()))
-        sup_ind = par_cfg['modelos_ind'][mod_k]
+        all_sups_stop = {**par_cfg['modelos_ind'], **par_cfg['modelos_mant']}
+        mod_k = modelo_ind if modelo_ind in all_sups_stop else next(iter(par_cfg['modelos_ind'].keys()))
+        sup_ind = all_sups_stop[mod_k]
         cx, cy = configs.get(fx, {}), configs.get(fy, {})
         pk_x = construir_pk_farmaco(
             fx, cx.get('modelo_pk', ''), cx.get('ke0_tpeak', ''), pac,
