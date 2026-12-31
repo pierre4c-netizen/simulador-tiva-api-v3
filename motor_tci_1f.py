@@ -828,7 +828,7 @@ def calcular_tiempos_tci_1f_api(
     t_inicio_mant: float = 15.0,
     ke0_sec_tpeak: Optional[str] = None,
     ce_sec_max: Optional[float] = None,
-    max_pasos: int = 12,
+    max_pasos: int = 8,
 ) -> Dict[str, Any]:
     """Calcula en vivo t_mín y t_ópt (Fase 1 y opcionalmente Fase 2) sin simular 24 h."""
     n_pasos = max(1, min(12, int(max_pasos)))
@@ -939,7 +939,7 @@ def simular_tci_1f_api(
     t_consulta_min: Optional[float] = None,
     ke0_sec_tpeak: Optional[str] = None,
     ce_sec_max: Optional[float] = None,
-    max_pasos: int = 12,
+    max_pasos: int = 8,
 ) -> Dict[str, Any]:
     """Ejecuta Monofármaco TCI (7 fármacos, Conc o Efecto PD, 3 fases) sobre plan maestro de 1440 min (24 h)."""
     n_pasos = max(1, min(12, int(max_pasos)))
@@ -1113,7 +1113,7 @@ def replanificar_tci_1f_dinamico_api(
     fgf_ind: float = 8.0,
     fgf_mant: float = 2.0,
     horizonte_min: float = 1440.0,
-    max_pasos: int = 12,
+    max_pasos: int = 8,
 ) -> Dict[str, Any]:
     """Replanifica Monofármaco TCI en vivo a t_cambio = t_actual + retraso_aplicacion_s (default +10 s)."""
     n_pasos = max(1, min(12, int(max_pasos)))

@@ -687,7 +687,7 @@ class PeticionTCI1F(BaseModel):
     t_consulta_min: Optional[float] = None
     ke0_sec_tpeak: Optional[str] = None
     ce_sec_max: Optional[float] = None
-    max_pasos: int = 12
+    max_pasos: int = 8
 
 
 class PeticionTCI1FDinamico(BaseModel):
@@ -716,7 +716,7 @@ class PeticionTCI1FDinamico(BaseModel):
     fgf_ind: float = 8.0
     fgf_mant: float = 2.0
     horizonte_min: float = 1440.0
-    max_pasos: int = 12
+    max_pasos: int = 8
 
 
 class PeticionTCI1FStop(BaseModel):
