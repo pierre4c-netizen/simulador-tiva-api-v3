@@ -697,12 +697,12 @@ def simular_tci_1f_api(
     t_educcion_min: float = 60.0,
     dial_educ: float = 0.0,
     fgf_educ: float = 12.0,
-    horizonte_min: float = 60.0,
+    horizonte_min: float = 1440.0,
     t_consulta_min: Optional[float] = None,
     ke0_sec_tpeak: Optional[str] = None,
     ce_sec_max: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Ejecuta Monofármaco TCI (7 fármacos, Conc o Efecto PD, 3 fases) con dosis acumulada (mg / mL)."""
+    """Ejecuta Monofármaco TCI (7 fármacos, Conc o Efecto PD, 3 fases) sobre plan maestro de 1440 min (24 h)."""
     pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
     es_gas = es_inhalatorio(farmaco)
     defs = _TCI_MONO_DEFAULTS.get(farmaco, {})
@@ -749,7 +749,7 @@ def simular_tci_1f_api(
     t_obj_eff = max(float(t_min_val), float(t_objetivo_min) if t_objetivo_min is not None else float(t_opt_val))
 
     t_h = float(horizonte_min)
-    t_sim = max(t_h, float(t_educcion_min) + 30.0 if usar_educcion else t_h, 60.0)
+    t_sim = max(1440.0, t_h, float(t_educcion_min) + 30.0 if usar_educcion else 1440.0)
 
     inf_abs, inf_clin = _disenar_1f_tramos(
         pk, es_gas, ce_obj, t_obj_eff, t_sim, float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis,
@@ -859,7 +859,7 @@ def replanificar_tci_1f_dinamico_api(
     vt_ml: float = 500.0,
     fgf_ind: float = 8.0,
     fgf_mant: float = 2.0,
-    horizonte_min: float = 60.0,
+    horizonte_min: float = 1440.0,
 ) -> Dict[str, Any]:
     """Replanifica Monofármaco TCI en vivo a t_cambio = t_actual + retraso_aplicacion_s (default +10 s)."""
     pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
@@ -875,6 +875,7 @@ def replanificar_tci_1f_dinamico_api(
     )
     t_cambio = float(t_actual_min) + float(retraso_aplicacion_s) / 60.0
     t_h = max(float(horizonte_min), t_cambio + 30.0)
+    t_sim = max(1440.0, t_h)
 
     fac_u = 1.0 if es_gas else float(_factor_unidad_iv(farmaco, uni, pac.peso, dil)[0])
     inf_prev_clin = [(float(a), float(b), float(v)) for a, b, v in infusiones_previas]
@@ -905,11 +906,11 @@ def replanificar_tci_1f_dinamico_api(
     t_trans = max(float(t_min_val), float(t_transicion_min) if t_transicion_min is not None else float(t_opt_val))
 
     f2_abs, f2_clin, _ = _disenar_1f_fase2(
-        pk, es_gas, x_cambio, t_cambio, ce_nuevo, t_trans, t_h,
+        pk, es_gas, x_cambio, t_cambio, ce_nuevo, t_trans, t_sim,
         float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis,
     )
     inf_total_abs = inf_pre_abs + f2_abs
-    inf_total_clin = inf_pre_clin + f2_clin
+    inf_total_clin = filtrar_infusiones_hasta(inf_pre_clin + f2_clin, t_h)
 
     t_arr = np.linspace(0.0, t_h, max(60, int(round(t_h * 10)) + 1))
     cp_arr, ce_arr, _ = pk.simular_con_estados(t_arr, inf_total_abs)

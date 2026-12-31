@@ -682,7 +682,7 @@ class PeticionTCI1F(BaseModel):
     t_educcion_min: float = 60.0
     dial_educ: float = 0.0
     fgf_educ: float = 12.0
-    horizonte_min: float = 60.0
+    horizonte_min: float = 1440.0
     t_consulta_min: Optional[float] = None
     ke0_sec_tpeak: Optional[str] = None
     ce_sec_max: Optional[float] = None
@@ -713,7 +713,7 @@ class PeticionTCI1FDinamico(BaseModel):
     vt_ml: float = 500.0
     fgf_ind: float = 8.0
     fgf_mant: float = 2.0
-    horizonte_min: float = 60.0
+    horizonte_min: float = 1440.0
 
 
 class PeticionTCI1FStop(BaseModel):
@@ -769,7 +769,7 @@ class PeticionITCI2F(BaseModel):
     ce_extub_titulado: Optional[float] = None
     dial_educ: float = 0.0
     fgf_educ: float = 12.0
-    horizonte_min: float = 60.0
+    horizonte_min: float = 1440.0
     t_consulta_min: Optional[float] = None
 
 
@@ -792,7 +792,7 @@ class PeticionITCI3F(BaseModel):
     modelo_desp: Optional[str] = None
     dial_educ: float = 0.0
     fgf_educ: float = 12.0
-    horizonte_min: float = 60.0
+    horizonte_min: float = 1440.0
     t_consulta_min: Optional[float] = None
 
 
@@ -813,7 +813,7 @@ class PeticionITCIDinamico(BaseModel):
     t_transicion_min: float = 5.0
     retraso_aplicacion_s: float = 10.0
     opt_coagente: bool = True
-    horizonte_min: float = 60.0
+    horizonte_min: float = 1440.0
 
 
 class PeticionITCIStop(BaseModel):
