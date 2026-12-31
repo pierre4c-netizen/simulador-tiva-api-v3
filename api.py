@@ -687,6 +687,7 @@ class PeticionTCI1F(BaseModel):
     t_consulta_min: Optional[float] = None
     ke0_sec_tpeak: Optional[str] = None
     ce_sec_max: Optional[float] = None
+    max_pasos: int = 12
 
 
 class PeticionTCI1FDinamico(BaseModel):
@@ -715,6 +716,7 @@ class PeticionTCI1FDinamico(BaseModel):
     fgf_ind: float = 8.0
     fgf_mant: float = 2.0
     horizonte_min: float = 1440.0
+    max_pasos: int = 12
 
 
 class PeticionTCI1FStop(BaseModel):
@@ -858,6 +860,7 @@ def endpoint_tci_1f_tiempos(datos: PeticionTCI1F) -> Dict[str, Any]:
             usar_mant=datos.usar_mant, objetivo_mant=datos.objetivo_mant,
             t_inicio_mant=datos.t_inicio_mant,
             ke0_sec_tpeak=datos.ke0_sec_tpeak, ce_sec_max=datos.ce_sec_max,
+            max_pasos=datos.max_pasos,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -884,6 +887,7 @@ def endpoint_tci_1f(datos: PeticionTCI1F) -> Dict[str, Any]:
             dial_educ=datos.dial_educ, fgf_educ=datos.fgf_educ,
             horizonte_min=datos.horizonte_min, t_consulta_min=datos.t_consulta_min,
             ke0_sec_tpeak=datos.ke0_sec_tpeak, ce_sec_max=datos.ce_sec_max,
+            max_pasos=datos.max_pasos,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -908,6 +912,7 @@ def endpoint_tci_1f_dinamico(datos: PeticionTCI1FDinamico) -> Dict[str, Any]:
             sobretiro_cp_pct=datos.sobretiro_cp_pct, max_tasa=datos.max_tasa,
             flujo_max_ml_h=datos.flujo_max_ml_h, fr_rpm=datos.fr_rpm, vt_ml=datos.vt_ml,
             fgf_ind=datos.fgf_ind, fgf_mant=datos.fgf_mant, horizonte_min=datos.horizonte_min,
+            max_pasos=datos.max_pasos,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

@@ -828,8 +828,10 @@ def calcular_tiempos_tci_1f_api(
     t_inicio_mant: float = 15.0,
     ke0_sec_tpeak: Optional[str] = None,
     ce_sec_max: Optional[float] = None,
+    max_pasos: int = 12,
 ) -> Dict[str, Any]:
     """Calcula en vivo t_mín y t_ópt (Fase 1 y opcionalmente Fase 2) sin simular 24 h."""
+    n_pasos = max(1, min(12, int(max_pasos)))
     ctx = _preparar_contexto_tci_1f(
         farmaco=farmaco, peso=peso, altura=altura, sexo=sexo, edad=edad,
         modelo_pk=modelo_pk, ke0_tpeak=ke0_tpeak, modo_objetivo=modo_objetivo,
@@ -861,7 +863,7 @@ def calcular_tiempos_tci_1f_api(
         _calcular_t_opt_estable_1f(
             pk_ctrl=pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_obj,
             sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
-            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_1,
+            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_1, max_pasos=n_pasos,
         ) if not sup_1 else (t_min_1, None)
     )
     f1_res = _resumir_tiempos_slider(t_min_1, mot_1, sup_1, t_opt_1, err_1, max_base=15.0)
@@ -874,7 +876,7 @@ def calcular_tiempos_tci_1f_api(
         t_corto = max(t_m0 + 2.0, t_f1_eff + 5.0)
         inf_abs_corto, _ = _disenar_1f_tramos(
             pk_ctrl, es_gas, ce_obj, t_f1_eff, t_corto, sobretiro_eff, max_abs, fac_dis, paso_dis,
-            ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+            max_pasos=n_pasos, ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
         )
         inf_pre_abs = _cortar_escalones_en_tiempo(inf_abs_corto, t_m0)
         x_m0 = _simular_estado_final_tci_1f(pk_ctrl, inf_pre_abs, t_m0)
@@ -888,7 +890,7 @@ def calcular_tiempos_tci_1f_api(
             _calcular_t_opt_estable_1f(
                 pk_ctrl=pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_mant,
                 sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
-                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, x_ini=x_m0,
+                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, max_pasos=n_pasos, x_ini=x_m0,
             ) if not sup_2 else (t_min_2, None)
         )
         f2_res = _resumir_tiempos_slider(t_min_2, mot_2, sup_2, t_opt_2, err_2, max_base=15.0)
@@ -937,8 +939,10 @@ def simular_tci_1f_api(
     t_consulta_min: Optional[float] = None,
     ke0_sec_tpeak: Optional[str] = None,
     ce_sec_max: Optional[float] = None,
+    max_pasos: int = 12,
 ) -> Dict[str, Any]:
     """Ejecuta Monofármaco TCI (7 fármacos, Conc o Efecto PD, 3 fases) sobre plan maestro de 1440 min (24 h)."""
+    n_pasos = max(1, min(12, int(max_pasos)))
     ctx = _preparar_contexto_tci_1f(
         farmaco=farmaco, peso=peso, altura=altura, sexo=sexo, edad=edad,
         modelo_pk=modelo_pk, ke0_tpeak=ke0_tpeak, modo_objetivo=modo_objetivo,
@@ -975,7 +979,7 @@ def simular_tci_1f_api(
         _calcular_t_opt_estable_1f(
             pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_obj,
             sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
-            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val,
+            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val, max_pasos=n_pasos,
         ) if not sup_1 else (t_min_val, None)
     )
     t_obj_eff = max(float(t_min_val), float(t_objetivo_min) if t_objetivo_min is not None else float(t_opt_val))
@@ -985,7 +989,7 @@ def simular_tci_1f_api(
 
     inf_abs, inf_clin = _disenar_1f_tramos(
         pk_ctrl, es_gas, ce_obj, t_obj_eff, t_sim, sobretiro_eff, max_abs, fac_dis, paso_dis,
-        ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+        max_pasos=n_pasos, ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
     )
 
     ce_mant_res = None
@@ -1006,7 +1010,7 @@ def simular_tci_1f_api(
             _calcular_t_opt_estable_1f(
                 pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_mant_res,
                 sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
-                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, x_ini=x_m0,
+                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, max_pasos=n_pasos, x_ini=x_m0,
             ) if not sup_2 else (t_min_2, None)
         )
         f2_tiempos = _resumir_tiempos_slider(t_min_2, mot_2, sup_2, t_opt_2, err_2, max_base=15.0)
@@ -1014,7 +1018,7 @@ def simular_tci_1f_api(
         f2_abs, f2_clin, _ = _disenar_1f_fase2(
             pk_ctrl, es_gas, x_m0, t_m0, ce_mant_res, t_trans_eff, t_sim,
             sobretiro_eff, max_abs, fac_dis, paso_dis,
-            ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+            max_pasos=n_pasos, ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
         )
         inf_abs = inf_pre_abs + f2_abs
         inf_clin = inf_pre_clin + f2_clin
@@ -1109,8 +1113,10 @@ def replanificar_tci_1f_dinamico_api(
     fgf_ind: float = 8.0,
     fgf_mant: float = 2.0,
     horizonte_min: float = 1440.0,
+    max_pasos: int = 12,
 ) -> Dict[str, Any]:
     """Replanifica Monofármaco TCI en vivo a t_cambio = t_actual + retraso_aplicacion_s (default +10 s)."""
+    n_pasos = max(1, min(12, int(max_pasos)))
     pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
     es_gas = es_inhalatorio(farmaco)
     defs = _TCI_MONO_DEFAULTS.get(farmaco, {})
@@ -1150,13 +1156,13 @@ def replanificar_tci_1f_dinamico_api(
     t_opt_val, _ = _calcular_t_opt_estable_1f(
         pk, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_nuevo,
         sobretiro_pct=float(sobretiro_cp_pct), max_tasa_abs=max_abs,
-        fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val, x_ini=x_cambio,
+        fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val, max_pasos=n_pasos, x_ini=x_cambio,
     )
     t_trans = max(float(t_min_val), float(t_transicion_min) if t_transicion_min is not None else float(t_opt_val))
 
     f2_abs, f2_clin, _ = _disenar_1f_fase2(
         pk, es_gas, x_cambio, t_cambio, ce_nuevo, t_trans, t_sim,
-        float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis,
+        float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis, max_pasos=n_pasos,
     )
     inf_total_abs = inf_pre_abs + f2_abs
     inf_total_clin = filtrar_infusiones_hasta(inf_pre_clin + f2_clin, t_h)
