@@ -35,6 +35,7 @@ from motor_multi import MULTI_INTERACCIONES, MULTI_FARMACOS_META, simular_multi_
 from motor_lab import evaluar_escenario, _salidas_pk_para_farmaco, _entradas_pares_para_farmaco
 from motor_tci_1f import (
     obtener_catalogo_tci_1f,
+    calcular_tiempos_tci_1f_api,
     simular_tci_1f_api,
     replanificar_tci_1f_dinamico_api,
     simular_tci_1f_stop_api,
@@ -837,6 +838,29 @@ class PeticionConsulta(BaseModel):
     tiempo: List[float]
     t_consulta_min: float
     series: Dict[str, List[Optional[float]]] = Field(default_factory=dict)
+
+
+@app.post("/tci/1f/tiempos")
+def endpoint_tci_1f_tiempos(datos: PeticionTCI1F) -> Dict[str, Any]:
+    if datos.farmaco not in CATALOGO_FARMACOS:
+        raise HTTPException(status_code=400, detail=f"Fármaco no soportado: {datos.farmaco}")
+    try:
+        return calcular_tiempos_tci_1f_api(
+            farmaco=datos.farmaco,
+            peso=datos.peso_kg, altura=datos.altura_cm, sexo=datos.sexo, edad=datos.edad_anos,
+            modelo_pk=datos.modelo_pk, ke0_tpeak=datos.ke0_tpeak,
+            modo_objetivo=datos.modo_objetivo, diana_conc=datos.diana_conc,
+            objetivo_valor=datos.objetivo_valor, modelo_pd=datos.modelo_pd,
+            t_objetivo_min=datos.t_objetivo_min, dilucion_ug_ml=datos.dilucion_ug_ml,
+            unidad=datos.unidad, sobretiro_cp_pct=datos.sobretiro_cp_pct,
+            max_tasa=datos.max_tasa, flujo_max_ml_h=datos.flujo_max_ml_h,
+            fr_rpm=datos.fr_rpm, vt_ml=datos.vt_ml, fgf_ind=datos.fgf_ind, fgf_mant=datos.fgf_mant,
+            usar_mant=datos.usar_mant, objetivo_mant=datos.objetivo_mant,
+            t_inicio_mant=datos.t_inicio_mant,
+            ke0_sec_tpeak=datos.ke0_sec_tpeak, ce_sec_max=datos.ce_sec_max,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/tci/1f")

@@ -667,6 +667,242 @@ def _disenar_1f_fase2(
     )
 
 
+def _resumir_tiempos_slider(
+    t_min_raw: float,
+    motivo: str,
+    supero: bool,
+    t_opt_raw: Optional[float],
+    err_opt: Optional[float],
+    max_base: float = 15.0,
+) -> Dict[str, Any]:
+    """Replica exacta de `_aplicar_tmin_a_slider` del Jupyter Notebook canónico."""
+    t_step = max(1.0, min(30.0, float(np.ceil(float(t_min_raw) / 0.5 - 1e-9) * 0.5)))
+    t_opt_eff = t_step if (t_opt_raw is None or supero) else max(t_step, min(30.0, float(t_opt_raw)))
+    max_slider = min(30.0, max(float(max_base), t_step + 5.0, t_opt_eff + 2.0))
+    return {
+        't_min_min': round(float(t_min_raw), 2),
+        't_min_step': round(float(t_step), 1),
+        'motivo_t_min': str(motivo),
+        'supero_techo': bool(supero),
+        't_opt_min': round(float(t_opt_eff), 1),
+        'error_t_opt_pct': round(float(err_opt), 2) if err_opt is not None else None,
+        'max_slider_min': round(float(max_slider), 1),
+    }
+
+
+def _preparar_contexto_tci_1f(
+    farmaco: str,
+    peso: float,
+    altura: float,
+    sexo: str,
+    edad: float,
+    modelo_pk: str,
+    ke0_tpeak: str,
+    modo_objetivo: str,
+    diana_conc: str,
+    objetivo_valor: float,
+    modelo_pd: Optional[str],
+    dilucion_ug_ml: Optional[float],
+    unidad: Optional[str],
+    sobretiro_cp_pct: float,
+    max_tasa: Optional[float],
+    flujo_max_ml_h: float,
+    fr_rpm: float,
+    vt_ml: float,
+    fgf_ind: float,
+    fgf_mant: float,
+    ke0_sec_tpeak: Optional[str],
+    ce_sec_max: Optional[float],
+) -> Dict[str, Any]:
+    """Construye pk_sim, pk_ctrl (plasma/Ce canónico), límites y MEPD idénticos a Jupyter."""
+    pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
+    es_gas = es_inhalatorio(farmaco)
+    defs = _TCI_MONO_DEFAULTS.get(farmaco, {})
+    dil = float(dilucion_ug_ml if dilucion_ug_ml is not None else defs.get('dil', 10000.0))
+    uni = str(unidad if unidad else _TCI_MONO_UNIDAD_DEF.get(farmaco, 'ml/h'))
+    modo_plasma = (
+        (not es_gas and str(diana_conc).lower() == 'cp')
+        or (es_gas and str(diana_conc).lower().startswith('et'))
+    )
+    if modo_objetivo == 'efecto' and modelo_pd and modelo_pd != 'Ninguno':
+        rpd_info = _rango_pd_monofarmaco(modelo_pd, farmaco, pac.edad)
+        modo_plasma = bool(rpd_info.get('usa_cp', False))
+
+    pk_sim = construir_pk_farmaco(
+        farmaco, modelo_pk, ke0_tpeak, pac,
+        fr_rpm=fr_rpm, vt_ml=vt_ml, fgf_ind=fgf_ind, fgf_mant=fgf_mant,
+    )
+    es_pbpk = bool(getattr(pk_sim, 'es_pbpk', False)) if es_gas else False
+
+    if es_gas:
+        if (not es_pbpk) and float(getattr(pk_sim, 'ke0', 0.0)) <= 1e-6:
+            modo_plasma = True
+        pk_ctrl = pk_sim
+        pk_ctrl.objetivo_en_et = bool(modo_plasma)
+        c_inh = INHAL_PBPK_CONSTANTES.get(farmaco, SEVO_PBPK_CONSTANTES)
+        lim_dial = float(max_tasa) if (max_tasa is not None and es_pbpk) else float(c_inh['dial_max_pct'])
+        max_abs = min(float(c_inh['dial_max_pct']), lim_dial) if es_pbpk else float(c_inh['dial_max_pct'])
+        motivo_tasa = 'Dial máx'
+        fac_dis, paso_dis = 1.0, (0.5 if es_pbpk else 0.1)
+        sobretiro_eff = 0.0 if (modo_plasma or not es_pbpk) else float(sobretiro_cp_pct)
+    else:
+        ke0_real_f = float(getattr(pk_sim, 'ke0', 0.0))
+        if ke0_real_f <= 1e-6:
+            modo_plasma = True
+        if modo_plasma:
+            pk_ctrl = ModeloPK(
+                nombre=pk_sim.nombre,
+                v1=float(pk_sim.v1),
+                k10=float(pk_sim.k10), k12=float(pk_sim.k12), k21=float(pk_sim.k21),
+                k13=float(pk_sim.k13), k31=float(pk_sim.k31),
+                ke0=50.0,
+            )
+        else:
+            pk_ctrl = pk_sim
+        lim_def = float(max_tasa if max_tasa is not None else (_TCI_MONO_LIMITES_CARGA[farmaco][1] if farmaco in _TCI_MONO_LIMITES_CARGA else 40.0))
+        max_abs, motivo_tasa, _, _ = _max_tasa_abs_y_motivo_multi(
+            farmaco, pk_ctrl, {'max_tasa': lim_def, 'flujo_max': float(flujo_max_ml_h), 'dil': dil}, pac.peso
+        )
+        fac_dis, paso_dis = _diseno_fac_paso_iv(farmaco, uni, pac.peso, dil)
+        sobretiro_eff = 0.0 if modo_plasma else float(sobretiro_cp_pct)
+
+    ce_obj, eff_obj = _resolver_ce_objetivo_1f(farmaco, modo_objetivo, float(objetivo_valor), modelo_pd, pac.edad)
+
+    ke0_sec_val = None
+    if (not es_gas) and (not modo_plasma) and ke0_sec_tpeak and ce_sec_max is not None and float(ce_sec_max) > 0:
+        if str(ke0_sec_tpeak) == 'Ke0 propio del modelo PK':
+            _, _, _, _, _, _k2v, _, _, _ = get_pk_params(farmaco, modelo_pk, 'Ninguno', pac.peso, pac.talla, pac.sexo, pac.edad)
+            if (_k2v is None or float(_k2v) <= 1e-6) and farmaco == 'Remifentanilo':
+                _k2v = max(0.05, 0.595 - 0.007 * (pac.edad - 40.0))
+            ke0_sec_val = float(_k2v) if (_k2v is not None and float(_k2v) > 1e-6) else None
+        else:
+            _, _, _, _, _, _k2v, _, _, _ = get_pk_params(farmaco, modelo_pk, str(ke0_sec_tpeak), pac.peso, pac.talla, pac.sexo, pac.edad)
+            ke0_sec_val = float(_k2v) if (_k2v is not None and float(_k2v) > 1e-6) else None
+    ce_sec_lim = float(ce_sec_max) if (ke0_sec_val is not None and ce_sec_max is not None) else None
+
+    return {
+        'pac': pac,
+        'es_gas': es_gas,
+        'es_pbpk': es_pbpk,
+        'dil': dil,
+        'uni': uni,
+        'modo_plasma': modo_plasma,
+        'pk_sim': pk_sim,
+        'pk_ctrl': pk_ctrl,
+        'max_abs': max_abs,
+        'motivo_tasa': motivo_tasa,
+        'fac_dis': fac_dis,
+        'paso_dis': paso_dis,
+        'sobretiro_eff': sobretiro_eff,
+        'ce_obj': ce_obj,
+        'eff_obj': eff_obj,
+        'ke0_sec_val': ke0_sec_val,
+        'ce_sec_lim': ce_sec_lim,
+    }
+
+
+def calcular_tiempos_tci_1f_api(
+    farmaco: str,
+    peso: float,
+    altura: float,
+    sexo: str,
+    edad: float,
+    modelo_pk: str,
+    ke0_tpeak: str,
+    modo_objetivo: str = 'concentracion',
+    diana_conc: str = 'Ce',
+    objetivo_valor: float = 3.0,
+    modelo_pd: Optional[str] = None,
+    t_objetivo_min: Optional[float] = None,
+    dilucion_ug_ml: Optional[float] = None,
+    unidad: Optional[str] = None,
+    sobretiro_cp_pct: float = 50.0,
+    max_tasa: Optional[float] = None,
+    flujo_max_ml_h: float = 1200.0,
+    fr_rpm: float = 12.0,
+    vt_ml: float = 500.0,
+    fgf_ind: float = 8.0,
+    fgf_mant: float = 2.0,
+    usar_mant: bool = False,
+    objetivo_mant: Optional[float] = None,
+    t_inicio_mant: float = 15.0,
+    ke0_sec_tpeak: Optional[str] = None,
+    ce_sec_max: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Calcula en vivo t_mín y t_ópt (Fase 1 y opcionalmente Fase 2) sin simular 24 h."""
+    ctx = _preparar_contexto_tci_1f(
+        farmaco=farmaco, peso=peso, altura=altura, sexo=sexo, edad=edad,
+        modelo_pk=modelo_pk, ke0_tpeak=ke0_tpeak, modo_objetivo=modo_objetivo,
+        diana_conc=diana_conc, objetivo_valor=objetivo_valor, modelo_pd=modelo_pd,
+        dilucion_ug_ml=dilucion_ug_ml, unidad=unidad, sobretiro_cp_pct=sobretiro_cp_pct,
+        max_tasa=max_tasa, flujo_max_ml_h=flujo_max_ml_h, fr_rpm=fr_rpm, vt_ml=vt_ml,
+        fgf_ind=fgf_ind, fgf_mant=fgf_mant, ke0_sec_tpeak=ke0_sec_tpeak, ce_sec_max=ce_sec_max,
+    )
+    pk_ctrl = ctx['pk_ctrl']
+    es_gas = ctx['es_gas']
+    es_pbpk = ctx['es_pbpk']
+    modo_plasma = ctx['modo_plasma']
+    sobretiro_eff = ctx['sobretiro_eff']
+    max_abs = ctx['max_abs']
+    motivo_tasa = ctx['motivo_tasa']
+    fac_dis = ctx['fac_dis']
+    paso_dis = ctx['paso_dis']
+    ce_obj = ctx['ce_obj']
+    ke0_sec_val = ctx['ke0_sec_val']
+    ce_sec_lim = ctx['ce_sec_lim']
+
+    t_min_1, mot_1, sup_1 = _calcular_t_min_alcanzable_1f(
+        pk_ctrl=pk_ctrl, es_gas=es_gas, es_pbpk=es_pbpk,
+        modo_plasma=modo_plasma, c_obj=ce_obj, sobretiro_pct=sobretiro_eff,
+        max_tasa_abs=max_abs, motivo_tasa=motivo_tasa,
+        ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+    )
+    t_opt_1, err_1 = (
+        _calcular_t_opt_estable_1f(
+            pk_ctrl=pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_obj,
+            sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
+            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_1,
+        ) if not sup_1 else (t_min_1, None)
+    )
+    f1_res = _resumir_tiempos_slider(t_min_1, mot_1, sup_1, t_opt_1, err_1, max_base=15.0)
+
+    f2_res = None
+    if usar_mant and objetivo_mant is not None:
+        ce_mant, _ = _resolver_ce_objetivo_1f(farmaco, modo_objetivo, float(objetivo_mant), modelo_pd, ctx['pac'].edad)
+        t_m0 = max(2.0, float(t_inicio_mant))
+        t_f1_eff = max(float(f1_res['t_min_step']), float(t_objetivo_min) if t_objetivo_min is not None else float(f1_res['t_opt_min']))
+        t_corto = max(t_m0 + 2.0, t_f1_eff + 5.0)
+        inf_abs_corto, _ = _disenar_1f_tramos(
+            pk_ctrl, es_gas, ce_obj, t_f1_eff, t_corto, sobretiro_eff, max_abs, fac_dis, paso_dis,
+            ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+        )
+        inf_pre_abs = _cortar_escalones_en_tiempo(inf_abs_corto, t_m0)
+        x_m0 = _simular_estado_final_tci_1f(pk_ctrl, inf_pre_abs, t_m0)
+        t_min_2, mot_2, sup_2 = _calcular_t_min_alcanzable_1f(
+            pk_ctrl=pk_ctrl, es_gas=es_gas, es_pbpk=es_pbpk,
+            modo_plasma=modo_plasma, c_obj=ce_mant, sobretiro_pct=sobretiro_eff,
+            max_tasa_abs=max_abs, motivo_tasa=motivo_tasa, x_ini=x_m0,
+            ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+        )
+        t_opt_2, err_2 = (
+            _calcular_t_opt_estable_1f(
+                pk_ctrl=pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_mant,
+                sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
+                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, x_ini=x_m0,
+            ) if not sup_2 else (t_min_2, None)
+        )
+        f2_res = _resumir_tiempos_slider(t_min_2, mot_2, sup_2, t_opt_2, err_2, max_base=15.0)
+
+    return {
+        'farmaco': farmaco,
+        'modo_objetivo': modo_objetivo,
+        'diana_conc': diana_conc,
+        'ce_objetivo': round(float(ce_obj), 4),
+        'fase1': f1_res,
+        'fase2': f2_res,
+    }
+
+
 def simular_tci_1f_api(
     farmaco: str,
     peso: float,
@@ -703,48 +939,44 @@ def simular_tci_1f_api(
     ce_sec_max: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Ejecuta Monofármaco TCI (7 fármacos, Conc o Efecto PD, 3 fases) sobre plan maestro de 1440 min (24 h)."""
-    pac = Paciente(edad=float(edad), peso=float(peso), talla=float(altura), sexo=str(sexo))
-    es_gas = es_inhalatorio(farmaco)
-    defs = _TCI_MONO_DEFAULTS.get(farmaco, {})
-    dil = float(dilucion_ug_ml if dilucion_ug_ml is not None else defs.get('dil', 10000.0))
-    uni = str(unidad if unidad else _TCI_MONO_UNIDAD_DEF.get(farmaco, 'ml/h'))
-    modo_plasma = (not es_gas and str(diana_conc).lower() == 'cp') or (es_gas and str(diana_conc).lower().startswith('et'))
-
-    pk = construir_pk_farmaco(
-        farmaco, modelo_pk, ke0_tpeak, pac,
-        fr_rpm=fr_rpm, vt_ml=vt_ml, fgf_ind=fgf_ind, fgf_mant=fgf_mant,
+    ctx = _preparar_contexto_tci_1f(
+        farmaco=farmaco, peso=peso, altura=altura, sexo=sexo, edad=edad,
+        modelo_pk=modelo_pk, ke0_tpeak=ke0_tpeak, modo_objetivo=modo_objetivo,
+        diana_conc=diana_conc, objetivo_valor=objetivo_valor, modelo_pd=modelo_pd,
+        dilucion_ug_ml=dilucion_ug_ml, unidad=unidad, sobretiro_cp_pct=sobretiro_cp_pct,
+        max_tasa=max_tasa, flujo_max_ml_h=flujo_max_ml_h, fr_rpm=fr_rpm, vt_ml=vt_ml,
+        fgf_ind=fgf_ind, fgf_mant=fgf_mant, ke0_sec_tpeak=ke0_sec_tpeak, ce_sec_max=ce_sec_max,
     )
-    ce_obj, eff_obj = _resolver_ce_objetivo_1f(farmaco, modo_objetivo, float(objetivo_valor), modelo_pd, pac.edad)
+    pac = ctx['pac']
+    es_gas = ctx['es_gas']
+    es_pbpk = ctx['es_pbpk']
+    dil = ctx['dil']
+    uni = ctx['uni']
+    modo_plasma = ctx['modo_plasma']
+    pk_sim = ctx['pk_sim']
+    pk_ctrl = ctx['pk_ctrl']
+    max_abs = ctx['max_abs']
+    motivo_tasa = ctx['motivo_tasa']
+    fac_dis = ctx['fac_dis']
+    paso_dis = ctx['paso_dis']
+    sobretiro_eff = ctx['sobretiro_eff']
+    ce_obj = ctx['ce_obj']
+    eff_obj = ctx['eff_obj']
+    ke0_sec_val = ctx['ke0_sec_val']
+    ce_sec_lim = ctx['ce_sec_lim']
 
-    if es_gas:
-        max_abs, motivo_tasa = float(INHAL_PBPK_CONSTANTES.get(farmaco, SEVO_PBPK_CONSTANTES)['dial_max_pct']), 'Tope vaporizador'
-        fac_dis, paso_dis = 1.0, 0.5
-    else:
-        lim_def = float(max_tasa if max_tasa is not None else (_TCI_MONO_LIMITES_CARGA[farmaco][1] if farmaco in _TCI_MONO_LIMITES_CARGA else 40.0))
-        max_abs, motivo_tasa, _, _ = _max_tasa_abs_y_motivo_multi(farmaco, pk, {'max_tasa': lim_def, 'flujo_max': float(flujo_max_ml_h), 'dil': dil}, pac.peso)
-        fac_dis, paso_dis = _diseno_fac_paso_iv(farmaco, uni, pac.peso, dil)
-
-    ke0_sec_val = None
-    if (not es_gas) and (not modo_plasma) and ke0_sec_tpeak and ce_sec_max is not None and float(ce_sec_max) > 0:
-        if str(ke0_sec_tpeak) == 'Ke0 propio del modelo PK':
-            _, _, _, _, _, _k2v, _, _, _ = get_pk_params(farmaco, modelo_pk, 'Ninguno', pac.peso, pac.talla, pac.sexo, pac.edad)
-            if (_k2v is None or float(_k2v) <= 1e-6) and farmaco == 'Remifentanilo':
-                _k2v = max(0.05, 0.595 - 0.007 * (pac.edad - 40.0))
-            ke0_sec_val = float(_k2v) if (_k2v is not None and float(_k2v) > 1e-6) else None
-        else:
-            _, _, _, _, _, _k2v, _, _, _ = get_pk_params(farmaco, modelo_pk, str(ke0_sec_tpeak), pac.peso, pac.talla, pac.sexo, pac.edad)
-            ke0_sec_val = float(_k2v) if (_k2v is not None and float(_k2v) > 1e-6) else None
-    ce_sec_lim = float(ce_sec_max) if (ke0_sec_val is not None and ce_sec_max is not None) else None
-    t_min_val, motivo_tmin, _ = _calcular_t_min_alcanzable_1f(
-        pk, es_gas=es_gas, es_pbpk=(bool(pk.es_pbpk) if es_gas else False),
-        modo_plasma=modo_plasma, c_obj=ce_obj, sobretiro_pct=float(sobretiro_cp_pct),
+    t_min_val, motivo_tmin, sup_1 = _calcular_t_min_alcanzable_1f(
+        pk_ctrl, es_gas=es_gas, es_pbpk=es_pbpk,
+        modo_plasma=modo_plasma, c_obj=ce_obj, sobretiro_pct=sobretiro_eff,
         max_tasa_abs=max_abs, motivo_tasa=motivo_tasa,
         ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
     )
-    t_opt_val, err_opt = _calcular_t_opt_estable_1f(
-        pk, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_obj,
-        sobretiro_pct=float(sobretiro_cp_pct), max_tasa_abs=max_abs,
-        fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val,
+    t_opt_val, err_opt = (
+        _calcular_t_opt_estable_1f(
+            pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_obj,
+            sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
+            fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_val,
+        ) if not sup_1 else (t_min_val, None)
     )
     t_obj_eff = max(float(t_min_val), float(t_objetivo_min) if t_objetivo_min is not None else float(t_opt_val))
 
@@ -752,20 +984,36 @@ def simular_tci_1f_api(
     t_sim = max(1440.0, t_h, float(t_educcion_min) + 30.0 if usar_educcion else 1440.0)
 
     inf_abs, inf_clin = _disenar_1f_tramos(
-        pk, es_gas, ce_obj, t_obj_eff, t_sim, float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis,
+        pk_ctrl, es_gas, ce_obj, t_obj_eff, t_sim, sobretiro_eff, max_abs, fac_dis, paso_dis,
         ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
     )
 
     ce_mant_res = None
+    f2_tiempos = None
     if usar_mant and objetivo_mant is not None and float(t_inicio_mant) < t_sim:
         ce_mant_res, _ = _resolver_ce_objetivo_1f(farmaco, modo_objetivo, float(objetivo_mant), modelo_pd, pac.edad)
         t_m0 = float(t_inicio_mant)
         inf_pre_abs = _cortar_escalones_en_tiempo(inf_abs, t_m0)
         inf_pre_clin = _cortar_escalones_en_tiempo(inf_clin, t_m0)
-        x_m0 = _simular_estado_final_tci_1f(pk, inf_pre_abs, t_m0)
+        x_m0 = _simular_estado_final_tci_1f(pk_ctrl, inf_pre_abs, t_m0)
+        t_min_2, mot_2, sup_2 = _calcular_t_min_alcanzable_1f(
+            pk_ctrl, es_gas=es_gas, es_pbpk=es_pbpk,
+            modo_plasma=modo_plasma, c_obj=ce_mant_res, sobretiro_pct=sobretiro_eff,
+            max_tasa_abs=max_abs, motivo_tasa=motivo_tasa, x_ini=x_m0,
+            ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
+        )
+        t_opt_2, err_2 = (
+            _calcular_t_opt_estable_1f(
+                pk_ctrl, es_gas=es_gas, modo_plasma=modo_plasma, c_obj=ce_mant_res,
+                sobretiro_pct=sobretiro_eff, max_tasa_abs=max_abs,
+                fac_dis=fac_dis, paso_dis=paso_dis, t_min_raw=t_min_2, x_ini=x_m0,
+            ) if not sup_2 else (t_min_2, None)
+        )
+        f2_tiempos = _resumir_tiempos_slider(t_min_2, mot_2, sup_2, t_opt_2, err_2, max_base=15.0)
+        t_trans_eff = max(float(t_min_2), float(t_transicion_mant))
         f2_abs, f2_clin, _ = _disenar_1f_fase2(
-            pk, es_gas, x_m0, t_m0, ce_mant_res, float(t_transicion_mant), t_sim,
-            float(sobretiro_cp_pct), max_abs, fac_dis, paso_dis,
+            pk_ctrl, es_gas, x_m0, t_m0, ce_mant_res, t_trans_eff, t_sim,
+            sobretiro_eff, max_abs, fac_dis, paso_dis,
             ke0_sec=ke0_sec_val, ce_sec_max=ce_sec_lim,
         )
         inf_abs = inf_pre_abs + f2_abs
@@ -783,7 +1031,7 @@ def simular_tci_1f_api(
             inf_clin.append((t_ed, t_sim, 0.0))
 
     t_arr = np.linspace(0.0, t_h, max(60, int(round(t_h * 10)) + 1))
-    cp_arr, ce_arr, _ = pk.simular_con_estados(t_arr, inf_abs)
+    cp_arr, ce_arr, _ = pk_sim.simular_con_estados(t_arr, inf_abs)
     eff_arr = evaluar_modelo_pd(modelo_pd, farmaco, ce_arr, cp_arr, pac.edad) if (modelo_pd and modelo_pd != 'Ninguno') else None
     ce_sec_arr = (_simular_ce_sec_desde_cp(cp_arr, ke0_sec_val, float(t_arr[1] - t_arr[0]) if len(t_arr) > 1 else 0.1, 0.0) if ke0_sec_val is not None else None)
 
@@ -811,7 +1059,7 @@ def simular_tci_1f_api(
         'ke0_tpeak': ke0_tpeak,
         'modelo_pd': modelo_pd,
         'ce_objetivo': round(float(ce_obj), 4),
-        'cp_max_efectivo': round(float(ce_obj) * (1.0 + max(0.0, float(sobretiro_cp_pct)) / 100.0), 4),
+        'cp_max_efectivo': round(float(ce_obj) * (1.0 + max(0.0, float(sobretiro_eff)) / 100.0), 4),
         'ce_sec': clean_arr(ce_sec_arr) if ce_sec_arr is not None else None,
         'mepd': ({'ke0_sec': round(float(ke0_sec_val), 4), 'ce_sec_max': round(float(ce_sec_lim), 4), 'max_ce_sec': round(float(np.max(ce_sec_arr)), 4)} if ce_sec_arr is not None else None),
         'efecto_objetivo': round(float(eff_obj), 3) if eff_obj is not None else None,
@@ -821,11 +1069,12 @@ def simular_tci_1f_api(
         't_opt_min': round(float(t_opt_val), 2),
         'error_t_opt_pct': round(float(err_opt), 2) if err_opt is not None else None,
         't_objetivo_usado_min': round(float(t_obj_eff), 2),
+        'fase2_tiempos': f2_tiempos,
         'tiempo': clean_arr(t_arr),
         'cp': clean_arr(cp_arr),
         'ce': clean_arr(ce_arr),
         'efecto': clean_arr(eff_arr) if eff_arr is not None else None,
-        'infusiones': _serializar_infusiones_clin(inf_clin_h, farmaco, uni, pac.peso, dil, pk),
+        'infusiones': _serializar_infusiones_clin(inf_clin_h, farmaco, uni, pac.peso, dil, pk_sim),
         'dosis_acum_mg': clean_arr(dos['dosis_acum_mg']) if dos else None,
         'dosis_acum_ml': clean_arr(dos['dosis_acum_ml']) if dos else None,
         'dosis_total_mg': dos['dosis_total_mg'] if dos else None,
