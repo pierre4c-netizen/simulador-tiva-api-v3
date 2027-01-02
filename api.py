@@ -816,6 +816,7 @@ class PeticionITCIDinamico(BaseModel):
     t_transicion_min: float = 5.0
     retraso_aplicacion_s: float = 10.0
     opt_coagente: bool = True
+    mantener_efecto_transicion: bool = False
     horizonte_min: float = 1440.0
 
 
@@ -993,7 +994,9 @@ def endpoint_itci_dinamico(datos: PeticionITCIDinamico) -> Dict[str, Any]:
             meta_nueva=datos.meta_nueva, balance_y_pct=datos.balance_y_pct,
             ce_nuevos=datos.ce_nuevos, t_transicion_min=datos.t_transicion_min,
             retraso_aplicacion_s=datos.retraso_aplicacion_s,
-            opt_coagente=datos.opt_coagente, horizonte_min=datos.horizonte_min,
+            opt_coagente=datos.opt_coagente,
+            mantener_efecto_transicion=datos.mantener_efecto_transicion,
+            horizonte_min=datos.horizonte_min,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

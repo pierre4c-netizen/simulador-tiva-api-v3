@@ -4875,7 +4875,8 @@ def _replanificar_itci_dinamico_2f(
     cx_cfg: dict,
     cy_cfg: dict,
     dt: float = 0.1,
-    preservar_fase2: bool = False
+    preservar_fase2: bool = False,
+    mantener_efecto_transicion: bool = False,
 ) -> Tuple[ResultadoPlan, float, float, float]:
     """Congela [0, t_ef] y replanifica causalmente [t_ef -> 1440] desde el estado real en t_ef (2F)."""
     fx, fy = res.farmaco_x, res.farmaco_y
@@ -4983,8 +4984,53 @@ def _replanificar_itci_dinamico_2f(
     cp_p, ce_p, x_p = pk_p.simular_con_estados(t_grid, all_p_abs)
     cp_r, ce_r, x_r = pk_r.simular_con_estados(t_grid, all_r_abs)
 
-    # Co-agente en vivo (si esta activo en modo efecto y hay gas o farmaco lento)
-    if relevo_dinamico and modo_itci == 'efecto':
+    # Transicion por isobola (mantener efecto) o co-agente en vivo (excluyentes entre si)
+    if mantener_efecto_transicion and modo_itci == 'efecto' and t_ef_exact > 0.0:
+        _gas_p_iso = bool(getattr(pk_p, 'es_gas', False))
+        _gas_r_iso = bool(getattr(pk_r, 'es_gas', False))
+        _co_side = None
+        if (not _gas_p_iso) and _gas_r_iso:
+            _co_side = 'x'
+        elif _gas_p_iso and (not _gas_r_iso):
+            _co_side = 'y'
+        elif (not _gas_p_iso) and (not _gas_r_iso):
+            _dx_iso = ce_p_new - float(x_p_ini[3])
+            _dy_iso = ce_r_new - float(x_r_ini[3])
+            if _dx_iso > 0.05 and _dy_iso < -0.05:
+                _co_side = 'y'
+            elif _dy_iso > 0.05 and _dx_iso < -0.05:
+                _co_side = 'x'
+            else:
+                _co_side = 'x' if float(getattr(pk_p, 'ke0', 0.2)) >= float(getattr(pk_r, 'ke0', 0.2)) else 'y'
+        if _co_side == 'y':
+            _s_p_g = cp_p if (_gas_p_iso and usa_et) else ce_p
+            _cmax_y_iso = max(float(res.ce_remi_obj) * 2.2, ce_r_new * 2.2, float(META_IV_OBJ[fy].get('ce_xlim_iso', 12.0)))
+            r_fut_abs, _, _ = _disenar_transicion_isobola_f2(
+                pk_co=pk_r, x_ini_co=x_r_ini, t_inicio=t_ef_exact, ce_obj2_co=ce_r_new,
+                ce_guide_grid=_s_p_g, t_grid=t_grid, sup_f2=sup_new, p_target_f2=float(p_target_new),
+                co_es_x=False, t_trans_min=t_trans_min, sobretiro_cp_pct=float(cy_cfg['sobretiro']),
+                max_tasa_abs_min=max_r_abs, factor_tasa_clinica=fr_clin,
+                paso_tasa_clinica=pr_clin, c_max_co=_cmax_y_iso, t_max_global=T_MAX_SIM_MIN, dt=dt
+            )
+            r_fut_clin = _convertir_perfs_a_unidad(r_fut_abs, fy, cy_cfg['unidad'], pac.peso, _dil_r_dyn)
+            all_r_abs = r_past_abs + r_fut_abs
+            all_r_clin = r_past_clin + r_fut_clin
+            cp_r, ce_r, x_r = pk_r.simular_con_estados(t_grid, all_r_abs)
+        elif _co_side == 'x':
+            _s_r_g = cp_r if (_gas_r_iso and usa_et) else ce_r
+            _cmax_x_iso = max(float(res.ce_prop_obj) * 2.2, ce_p_new * 2.2, float(META_IV_OBJ[fx].get('ce_xlim_iso', 10.0)))
+            p_fut_abs, _, _ = _disenar_transicion_isobola_f2(
+                pk_co=pk_p, x_ini_co=x_p_ini, t_inicio=t_ef_exact, ce_obj2_co=ce_p_new,
+                ce_guide_grid=_s_r_g, t_grid=t_grid, sup_f2=sup_new, p_target_f2=float(p_target_new),
+                co_es_x=True, t_trans_min=t_trans_min, sobretiro_cp_pct=float(cx_cfg['sobretiro']),
+                max_tasa_abs_min=max_p_abs, factor_tasa_clinica=fp_clin,
+                paso_tasa_clinica=pp_clin, c_max_co=_cmax_x_iso, t_max_global=T_MAX_SIM_MIN, dt=dt
+            )
+            p_fut_clin = _convertir_perfs_a_unidad(p_fut_abs, fx, cx_cfg['unidad'], pac.peso, _dil_p_dyn)
+            all_p_abs = p_past_abs + p_fut_abs
+            all_p_clin = p_past_clin + p_fut_clin
+            cp_p, ce_p, x_p = pk_p.simular_con_estados(t_grid, all_p_abs)
+    elif relevo_dinamico and modo_itci == 'efecto':
         es_gas_p = getattr(pk_p, 'es_gas', False)
         es_gas_r = getattr(pk_r, 'es_gas', False)
         tgt_ef = float(p_target_new if es_ind else p_target_new * 100.0)
@@ -6660,6 +6706,7 @@ def replanificar_itci_dinamico_api(
     t_transicion_min: float = 5.0,
     retraso_aplicacion_s: float = 10.0,
     opt_coagente: bool = True,
+    mantener_efecto_transicion: bool = False,
     horizonte_min: float = 60.0,
 ) -> Dict[str, Any]:
     """Replanifica iTCI 2F o 3F en vivo a t_ef = t_actual + retraso_aplicacion_s (default +10 s)."""
@@ -6724,6 +6771,7 @@ def replanificar_itci_dinamico_api(
             ce_x_man=float(ce_new.get(fx, ce_x[-1])), ce_y_man=float(ce_new.get(fy, ce_y[-1])),
             t_trans_min=float(t_transicion_min), relevo_dinamico=bool(opt_coagente),
             cx_cfg=cx_d, cy_cfg=cy_d, dt=0.1,
+            mantener_efecto_transicion=bool(mantener_efecto_transicion),
         )
         mask_h = res_new.t <= t_h + 1e-6
         t_out = res_new.t[mask_h]
